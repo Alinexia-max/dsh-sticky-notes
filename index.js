@@ -269,20 +269,49 @@ function validateMutationMarker(req, trustedHosts) {
   return null
 }
 
-/** 从 `root.webRuntime` / `root.webStartup` 里尽量取到 LAN 信任列表，取不到就只信 loopback。 */
+/**
+ * 从宿主读取 LAN 信任列表，取不到就只信 loopback。
+ *
+ * DSH 0.3（Cordis 4.2）移除了 `ctx.root`，读取它会在代理上直接抛错；
+ * `webStartup` / `webRuntime` 改由 `ctx.get()` 或 `ctx[Context.root]` 读取。
+ * 这里两种都试，保持对 0.2.x 的兼容。
+ */
 function trustedHostsOf(ctx) {
+  const found = []
+  const collect = (candidate) => {
+    if (candidate === null || typeof candidate !== 'object') return
+    const hosts = candidate.trustedHosts
+    if (!Array.isArray(hosts)) return
+    for (const item of hosts) {
+      if (typeof item === 'string' && !found.includes(item)) found.push(item)
+    }
+  }
   try {
     const raw = ctx ?? {}
-    const root = raw.root ?? raw
-    const candidate = root.webRuntime ?? root.webStartup
-    if (candidate !== null && typeof candidate === 'object') {
-      const hosts = candidate.trustedHosts
-      if (Array.isArray(hosts)) return hosts.filter((item) => typeof item === 'string')
+    if (typeof raw.get === 'function') {
+      for (const name of ['webStartup', 'webRuntime']) {
+        try {
+          collect(raw.get(name))
+        } catch {
+          // 该宿主没有这个服务。
+        }
+      }
+    }
+    // 0.2.x 的 service 可能只挂在根上下文属性上。Cordis 4.2 用 symbol 暴露根。
+    const root = raw[Symbol.for('cordis.root')]
+    if (root && root !== raw) {
+      for (const name of ['webStartup', 'webRuntime']) {
+        try {
+          collect(root[name])
+        } catch {
+          // 未注入的服务属性不可读。
+        }
+      }
     }
   } catch {
     // 宿主结构随版本变化，失败时降级到 loopback。
   }
-  return []
+  return found
 }
 
 function notAllowed(res, method) {
@@ -966,8 +995,12 @@ function toolsOf(ctx) {
   } catch {
     // 宿主没挂 dsh-tools。
   }
-  // 属性读取不会抛：插件宿主一定给了 ctx，缺服务就是 undefined。
-  return ctx.tools || null
+  // Cordis 4.2 起未在 inject 里声明的服务属性读取会抛错，兜住它。
+  try {
+    return ctx.tools || null
+  } catch {
+    return null
+  }
 }
 
 function apply(ctx) {
@@ -977,10 +1010,19 @@ function apply(ctx) {
       ctx.webServer.register({
         kind: 'prefix',
         path: API_PREFIX,
-        handler: async (req, res) => {
+        // DSH 0.3 起 WebServer 路由默认要求已认证 Peer；显式声明，0.2.x 会忽略该字段。
+        // 本路由只服务本机已登录的 owner 页面，和 DSH 自己的 /api 保持同一准入要求。
+        auth: 'required',
+        handler: async (req, res, peer) => {
           const url = new URL(req.url ?? '/', 'http://localhost')
           const pathname = url.pathname.replace(/\/+$/, '')
           try {
+            // DSH 0.3 会把准入通过的 Peer 作为第三个参数传入；更早的宿主不传，
+            // 此时仍由下面的 Host / Origin / 自定义头栅栏兜底。
+            if (peer !== undefined && (peer === null || peer.principal?.kind !== 'owner')) {
+              json(res, 403, { ok: false, code: 'error.proto.forbidden', error: 'owner access required' })
+              return
+            }
             const trustedHosts = trustedHostsOf(ctx)
             const hostError = validateRequestOrigin(req, trustedHosts)
             if (hostError !== null) {

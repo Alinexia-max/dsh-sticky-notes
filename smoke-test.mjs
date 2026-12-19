@@ -34,6 +34,11 @@ const ctx = {
       }
     },
   },
+  // DSH 0.3 用 ctx.get() 读取服务；webStartup 提供 trustedHosts（LAN 信任列表）。
+  get(name) {
+    if (name === 'webStartup') return { trustedHosts: ['notes.lan.test'] }
+    return undefined
+  },
   root: {},
 }
 apply(ctx)
@@ -77,7 +82,7 @@ function makeRes() {
 async function call(options) {
   const req = makeReq(options)
   const res = makeRes()
-  await handler(req, res)
+  await handler(req, res, options.peer)
   const raw = Buffer.concat(res.chunks)
   let body = null
   try {
@@ -151,6 +156,13 @@ r = await call({
 check('DELETE missing is idempotent', r.status === 200 && r.json?.data.removed === false, r.json)
 
 // ---- 鉴权与参数 ----
+check('route declares DSH 0.3 auth policy', routes[0]?.auth === 'required', routes[0]?.auth)
+r = await call({ method: 'GET', peer: { principal: { kind: 'owner' } } })
+check('owner peer is admitted', r.status === 200, r.json)
+r = await call({ method: 'GET', peer: { principal: { kind: 'guest' } } })
+check('non-owner peer is refused 403', r.status === 403 && r.json?.code === 'error.proto.forbidden', r.json)
+r = await call({ method: 'GET', headers: { host: 'notes.lan.test:54926' } })
+check('trusted LAN host from webStartup is accepted', r.status === 200, r.json)
 r = await call({ method: 'PUT', url: `${API}/notes/a`, headers: { 'content-type': 'application/json' }, body: '{}' })
 check('missing marker 403', r.status === 403 && r.json?.ok === false, r.json)
 

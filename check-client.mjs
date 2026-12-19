@@ -132,6 +132,14 @@ check('inputs capped by maxLength', /maxLength: MAX_TITLE/.test(client) && /maxL
 // 10. dsh 清单齐备
 check('dsh.bundle.patch declared', pkg.dsh?.bundle?.patch === './cordis.patch.yml')
 check('dsh.client.platform web', pkg.dsh?.client?.platform === 'web')
+check('dsh.client.immediately declared', pkg.dsh?.client?.immediately === true)
+check('dsh.manifestVersion is 1', pkg.dsh?.manifestVersion === 1)
+check('engines.dsh covers DSH 0.2 and 0.3', typeof pkg.engines?.dsh === 'string' && /^>=0\.2/.test(pkg.engines.dsh) && pkg.engines.dsh.includes('<0.4.0-0'), pkg.engines?.dsh)
+check('engines.node matches DSH 0.3 runtime', pkg.engines?.node === '^24.22.3 || >=26.13.1', pkg.engines?.node)
+check('dsh.client.inject lists sidebar and layout packages', ['@deepseek-ai/dsh-client-ui-sidebar', '@deepseek-ai/dsh-client-ui-layout', '@deepseek-ai/dsh-client-ui-renderer'].every((name) => pkg.dsh?.client?.inject?.includes(name)), pkg.dsh?.client?.inject)
+check('host route declares auth policy', index.includes("auth: 'required'"), 'missing route auth')
+check('host route checks owner peer', index.includes("peer.principal?.kind !== 'owner'"), 'missing owner check')
+check('host reads webStartup without ctx.root', !/\braw\.root\b/.test(index) && index.includes("raw.get(name)"), 'ctx.root removed in Cordis 4.2')
 check('package exports ./client', Boolean(pkg.exports?.['./client']))
 check('package exports ./icon', Boolean(pkg.exports?.['./icon']))
 

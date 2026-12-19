@@ -3,6 +3,11 @@
 DSH 侧栏插件：左侧栏一个便签入口，点开在中间主区域显示便签面板。
 
 - 包名 `@local/dsh-sticky-notes`，纯 JS、无构建步骤，作为**工作区里的普通插件包**编写。
+- 适配 DSH **0.3.0-rc.4**（兼容 0.2.x）：清单声明 `engines.dsh` 与 `dsh.manifestVersion: 1`；
+  宿主路由按 0.3 的 WebServer 准入规则显式声明 `auth: 'required'`，并只放行 owner Peer，
+  0.2.x 没有 Peer 参数时仍由 Host / Origin / `sec-fetch-site` / 自定义头栅栏保护。
+  LAN 信任列表改从 `ctx.get('webStartup')` 读取（Cordis 4.2 已移除 `ctx.root`）。
+  客户端兼容 React 18/19（0.3 起运行在 React 19 上），侧栏走 `sidebar.panellist`、主面板走 `main` 槽位。
 - 安装方式：`plugin_manager` → `install_bundle`（目标是本目录的绝对路径 `E:\github\dsh-sticky-notes`）。
   不手写 profile 里的 `package.json` / `cordis.patch.yml`，也不在 profile 目录里跑 pnpm。
 
@@ -79,7 +84,8 @@ dsh-sticky-notes/
   `error.state.busy`（503）失败；所以带锁函数之间不嵌套，内部只用不加锁的 `readState` / `readDoc`。
 - 安全校验沿用本机已有插件的做法：校验 Host / Origin / `sec-fetch-site`，写接口额外要求自定义请求头
   `x-dsh-sticky-notes: 1`（JSON 接口还要 `application/json`），本路由不返回任何 CORS 头；note id 与
-  asset 名都先过正则再拼路径。
+  asset 名都先过正则再拼路径。DSH 0.3 起路由显式声明 `auth: 'required'`，宿主准入后只放行 owner Peer
+  （非 owner 返回 403，未登录由宿主返回 401）；0.2.x 没有 Peer 参数时仍由上述来源护栏兜底。
 - 服务端会收窄提交内容：最多 200 条、标题 200 字、正文 20000 字、`color` 只认
   `pink / yellow / mint / sky / violet`，可选的 `width` / `height` 夹到 220–720 / 180–720、`pinned` 只认 `true`，
   字段类型不对就归零。
@@ -209,13 +215,14 @@ Esc 或点卡片外面回到预览，卡片与工具栏都不再放切换按钮�
 
 ```powershell
 cd E:\github\dsh-sticky-notes
-node check-client.mjs          # loader 契约、i18n、主题 token、配色白名单、路由/工具面一致性、Markdown 求值
-node smoke-test.mjs            # HTTP 路由、409 冲突、鉴权、路径穿越、图片、坏文件恢复、目录迁移、快照/导出/导入
+node check-client.mjs          # loader 契约、i18n、主题 token、配色白名单、0.3 清单/路由契约、路由/工具面一致性、Markdown 求值
+node smoke-test.mjs            # HTTP 路由、409 冲突、鉴权（0.3 owner Peer / 可信主机）、路径穿越、图片、坏文件恢复、目录迁移、快照/导出/导入
 node mcp-test.mjs              # 真拉两个子进程走 stdio JSON-RPC（握手 / tools / resources / 错误码 / 跨进程写锁）
 node mcp.js --self-test        # MCP 工具面在临时目录里的增删改查、置顶与确认门槛
 ```
 
-`npm test` 会把上面四步串起来跑；CI（`.github/workflows/test.yml`）在 Ubuntu / Windows × Node 20 / 22 上跑同一套。
+`npm test` 会把上面四步串起来跑；CI（`.github/workflows/test.yml`）在 Ubuntu / Windows × Node 24 上跑同一套。
+DSH 0.3 起运行时要求 Node.js `^24.22.3 || >=26.13.1`，插件清单的 `engines.node` 与之一致。
 
 客户端半边的**视觉与交互**仍然只能做静态检查：工作区里没有 React/ReactDOM，未安装前也没有真实 slot 环境。
 `check-client.mjs` 会把 `dsn:body` 区块（表格 / 待办 / 行内标记 / 分块）整块求值跑一遍，
